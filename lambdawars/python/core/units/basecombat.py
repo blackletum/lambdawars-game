@@ -543,13 +543,6 @@ class UnitBaseCombat(BaseClass):
         
     #debugmoving = 0.0
     def PerformLocomotion(self):
-        """if self.mv.forwardmove > 0.0:
-            if not self.debugmoving:
-                print('Unit moving! %f' % (gpGlobals.curtime))
-                self.debugmoving = True
-        else:
-            self.debugmoving = False"""
-            
         self.mv.interval = gpGlobals.curtime - self.GetLastThink()
         self.locomotion.PerformMovement(self.mv)
         self.simulationtime = gpGlobals.curtime
@@ -598,7 +591,22 @@ class UnitBaseCombat(BaseClass):
             
     def PerformSensing(self):
         self.senses.PerformSensing()
-        
+
+    _sensing_suppress_count = 0
+    _force_sense_next_think = False
+
+    def PushSuppressSensing(self):
+        """Suppress enemy sensing while executing non-combat orders."""
+        self._sensing_suppress_count += 1
+
+    def PopSuppressSensing(self):
+        """Restore enemy sensing and schedule an immediate scan on next think."""
+        if self._sensing_suppress_count <= 0:
+            return
+        self._sensing_suppress_count -= 1
+        if self._sensing_suppress_count == 0:
+            self._force_sense_next_think = True
+
     def UpdateMoveMethods(self):
         """ Updates the locomotion and navigation methods.
 
@@ -625,8 +633,16 @@ class UnitBaseCombat(BaseClass):
         
         self.UpdateServerAnimation()
         
-        self.PerformSensing()
-        self.UpdateActiveEnemy()
+        if self._sensing_suppress_count == 0:
+            if self._force_sense_next_think:
+                self._force_sense_next_think = False
+                if self.senses:
+                    self.senses.ForcePerformSensing()
+            else:
+                self.PerformSensing()
+            self.UpdateActiveEnemy()
+        elif self.enemy and not self.forcedenemy:
+            self.enemy = None
                 
         if self.controllerplayer is None:
             if not self.unit_ai_disable.GetBool():
